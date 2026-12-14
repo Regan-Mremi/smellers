@@ -371,6 +371,10 @@ app.use((err, req, res, next) => {
   });
 });
 
-app.listen(port, () => {
-  console.log(`ERPMICROFINANCE listening on ${publicOrigin}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`ERPMICROFINANCE listening on ${publicOrigin}`);
+  });
+}
+
+export default app;
