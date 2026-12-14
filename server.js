@@ -7,19 +7,8 @@ import { createServerClient } from "@supabase/ssr";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const requiredEnvironment = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "PUBLIC_APP_URL"];
-const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
-if (missingEnvironment.length) {
-  throw new Error(`Missing required environment variables: ${missingEnvironment.join(", ")}`);
-}
-
 const app = express();
 const isProduction = process.env.NODE_ENV === "production";
-const publicUrl = new URL(process.env.PUBLIC_APP_URL);
-if (isProduction && publicUrl.protocol !== "https:") {
-  throw new Error("PUBLIC_APP_URL must use HTTPS in production.");
-}
-const publicOrigin = publicUrl.origin;
 const port = Number(process.env.PORT ?? 3000);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -27,14 +16,43 @@ app.disable("x-powered-by");
 app.use(helmet());
 app.use(express.json({ limit: "32kb" }));
 app.use(cookieParser());
+app.get("/", (_req, res) => {
+  res.redirect(302, "/index.html");
+});
 app.use("/api", (req, res, next) => {
   res.set("Cache-Control", "no-store");
-  next();
-});
+  const requiredEnvironment = ["SUPABASE_URL", "SUPABASE_ANON_KEY", "PUBLIC_APP_URL"];
+  const missingEnvironment = requiredEnvironment.filter((name) => !process.env[name]);
+  if (missingEnvironment.length) {
+    const message = `Missing required environment variables: ${missingEnvironment.join(", ")}`;
+    console.error(message);
+    return res.status(503).json({ error: message });
+  }
 
-app.use((req, res, next) => {
+  let publicUrl;
+  let supabaseUrl;
+  try {
+    publicUrl = new URL(process.env.PUBLIC_APP_URL);
+    supabaseUrl = new URL(process.env.SUPABASE_URL);
+  } catch {
+    const message = "PUBLIC_APP_URL and SUPABASE_URL must be valid URLs.";
+    console.error(message);
+    return res.status(503).json({ error: message });
+  }
+  if (isProduction && publicUrl.protocol !== "https:") {
+    const message = "PUBLIC_APP_URL must use HTTPS in production.";
+    console.error(message);
+    return res.status(503).json({ error: message });
+  }
+  if (!["http:", "https:"].includes(supabaseUrl.protocol)) {
+    const message = "SUPABASE_URL must use HTTP or HTTPS.";
+    console.error(message);
+    return res.status(503).json({ error: message });
+  }
+
+  res.locals.publicOrigin = publicUrl.origin;
   res.locals.supabase = createServerClient(
-    process.env.SUPABASE_URL,
+    supabaseUrl.toString(),
     process.env.SUPABASE_ANON_KEY,
     {
       cookies: {
@@ -62,7 +80,7 @@ const asyncRoute = (handler) => (req, res, next) =>
   Promise.resolve(handler(req, res, next)).catch(next);
 
 function requireSameOrigin(req, res, next) {
-  if (req.get("origin") !== publicOrigin) {
+  if (req.get("origin") !== res.locals.publicOrigin) {
     return res.status(403).json({ error: "Request origin was not accepted." });
   }
   next();
@@ -373,7 +391,7 @@ app.use((err, req, res, next) => {
 
 if (!process.env.VERCEL) {
   app.listen(port, () => {
-    console.log(`ERPMICROFINANCE listening on ${publicOrigin}`);
+    console.log(`ERPMICROFINANCE listening on port ${port}`);
   });
 }
 
