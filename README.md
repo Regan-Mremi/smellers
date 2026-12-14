@@ -31,7 +31,7 @@ Never put a Supabase service-role key in the browser or this application. The se
 
 ## Deploy to Vercel
 
-1. Import the GitHub repository into Vercel and leave the framework preset set to **Other** (or **Express** if detected). The app entry point is `server.js`; frontend assets are in `public/`.
+1. Import the GitHub repository into Vercel and leave the framework preset set to **Other** (or **Express** if detected). The app entry point is `server.js`; frontend assets are in `public/`, and `vercel.json` routes `/` to the static homepage.
 2. In **Project Settings → Environment Variables**, add `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `PUBLIC_APP_URL`. Set `PUBLIC_APP_URL` to the exact HTTPS origin of your deployed app, such as `https://your-project.vercel.app`. Do not include a trailing path.
 3. Apply the Supabase migrations listed above and add your deployed URL to the Supabase Auth site's **Site URL** and **Redirect URLs**.
 4. Redeploy after setting environment variables. Vercel does not read your local `.env` file.
