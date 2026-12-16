@@ -94,32 +94,12 @@ const authRateLimit = rateLimit({
   message: { error: "Too many sign-in attempts. Try again later." }
 });
 
-const mfaRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  standardHeaders: "draft-7",
-  legacyHeaders: false,
-  message: { error: "Too many authenticator attempts. Try again later." }
-});
-
 const requireUser = asyncRoute(async (req, res, next) => {
   const { data, error } = await res.locals.supabase.auth.getUser();
   if (error || !data.user) {
     return res.status(401).json({ error: "Sign in to continue." });
   }
   req.user = data.user;
-  next();
-});
-
-const requireMfa = asyncRoute(async (req, res, next) => {
-  const { data, error } = await res.locals.supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (sendSupabaseError(res, error)) return;
-  if (data.currentLevel !== "aal2") {
-    return res.status(403).json({
-      error: "Complete multi-factor verification before accessing company data.",
-      mfa_required: true
-    });
-  }
   next();
 });
 
@@ -149,7 +129,8 @@ app.post("/api/auth/signup", requireSameOrigin, authRateLimit, asyncRoute(async 
   }
   const { data, error } = await res.locals.supabase.auth.signUp({
     email: req.body.email.trim(),
-    password: req.body.password
+    password: req.body.password,
+    options: { emailRedirectTo: res.locals.publicOrigin }
   });
   if (sendSupabaseError(res, error)) return;
   res.status(201).json({
@@ -158,56 +139,6 @@ app.post("/api/auth/signup", requireSameOrigin, authRateLimit, asyncRoute(async 
       ? "Account created."
       : "Account created. Check your email to confirm it before signing in."
   });
-}));
-
-app.get("/api/auth/mfa/status", requireUser, asyncRoute(async (req, res) => {
-  const [{ data: factors, error: factorsError }, { data: assurance, error: assuranceError }] = await Promise.all([
-    res.locals.supabase.auth.mfa.listFactors(),
-    res.locals.supabase.auth.mfa.getAuthenticatorAssuranceLevel()
-  ]);
-  if (sendSupabaseError(res, factorsError) || sendSupabaseError(res, assuranceError)) return;
-  const verifiedTotp = (factors.totp || []).find((factor) => factor.status === "verified");
-  res.json({
-    current_level: assurance.currentLevel,
-    verified_factor: verifiedTotp ? { id: verifiedTotp.id, friendly_name: verifiedTotp.friendly_name } : null
-  });
-}));
-
-app.post("/api/auth/mfa/enroll", requireSameOrigin, mfaRateLimit, requireUser, asyncRoute(async (req, res) => {
-  const { data: factors, error: factorsError } = await res.locals.supabase.auth.mfa.listFactors();
-  if (sendSupabaseError(res, factorsError)) return;
-  if ((factors.totp || []).some((factor) => factor.status === "verified")) {
-    return res.status(409).json({ error: "A verified authenticator is already enrolled." });
-  }
-
-  for (const factor of (factors.totp || []).filter((item) => item.status === "unverified")) {
-    const { error } = await res.locals.supabase.auth.mfa.unenroll({ factorId: factor.id });
-    if (sendSupabaseError(res, error)) return;
-  }
-
-  const { data, error } = await res.locals.supabase.auth.mfa.enroll({
-    factorType: "totp",
-    friendlyName: "ERPMICROFINANCE"
-  });
-  if (sendSupabaseError(res, error)) return;
-  res.status(201).json({
-    factor_id: data.id,
-    qr_code: data.totp.qr_code,
-    secret: data.totp.secret
-  });
-}));
-
-app.post("/api/auth/mfa/verify", requireSameOrigin, mfaRateLimit, requireUser, asyncRoute(async (req, res) => {
-  const { factor_id, code } = req.body ?? {};
-  if (typeof factor_id !== "string" || typeof code !== "string" || !/^\d{6,8}$/.test(code)) {
-    return res.status(400).json({ error: "Enter the current code from your authenticator app." });
-  }
-  const { error } = await res.locals.supabase.auth.mfa.challengeAndVerify({
-    factorId: factor_id,
-    code
-  });
-  if (sendSupabaseError(res, error)) return;
-  res.json({ verified: true });
 }));
 
 app.post("/api/auth/login", requireSameOrigin, authRateLimit, asyncRoute(async (req, res) => {
@@ -226,7 +157,7 @@ app.post("/api/auth/logout", requireSameOrigin, asyncRoute(async (req, res) => {
   res.status(204).end();
 }));
 
-app.get("/api/me", requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.get("/api/me", requireUser, asyncRoute(async (req, res) => {
   const { data, error } = await res.locals.supabase
     .from("organization_memberships")
     .select("organization_id, role, organizations(id, name, currency_code)")
@@ -236,7 +167,7 @@ app.get("/api/me", requireUser, requireMfa, asyncRoute(async (req, res) => {
   res.json({ user: { id: req.user.id, email: req.user.email }, memberships: data });
 }));
 
-app.get("/api/branches", requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.get("/api/branches", requireUser, asyncRoute(async (req, res) => {
   requireFields(req.query, ["organization_id"]);
   const { data, error } = await res.locals.supabase
     .from("branches")
@@ -248,7 +179,7 @@ app.get("/api/branches", requireUser, requireMfa, asyncRoute(async (req, res) =>
   res.json({ branches: data });
 }));
 
-app.post("/api/organizations", requireSameOrigin, requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.post("/api/organizations", requireSameOrigin, requireUser, asyncRoute(async (req, res) => {
   requireFields(req.body, ["name"]);
   const { data, error } = await res.locals.supabase.rpc("create_organization", {
     p_name: req.body.name.trim(),
@@ -258,7 +189,7 @@ app.post("/api/organizations", requireSameOrigin, requireUser, requireMfa, async
   res.status(201).json({ organization_id: data });
 }));
 
-app.post("/api/branches", requireSameOrigin, requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.post("/api/branches", requireSameOrigin, requireUser, asyncRoute(async (req, res) => {
   requireFields(req.body, ["organization_id", "name", "code"]);
   const { data, error } = await res.locals.supabase
     .from("branches")
@@ -273,7 +204,7 @@ app.post("/api/branches", requireSameOrigin, requireUser, requireMfa, asyncRoute
   res.status(201).json({ branch: data });
 }));
 
-app.get("/api/memberships", requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.get("/api/memberships", requireUser, asyncRoute(async (req, res) => {
   requireFields(req.query, ["organization_id"]);
   const { data, error } = await res.locals.supabase
     .from("organization_memberships")
@@ -284,7 +215,7 @@ app.get("/api/memberships", requireUser, requireMfa, asyncRoute(async (req, res)
   res.json({ memberships: data });
 }));
 
-app.post("/api/memberships", requireSameOrigin, requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.post("/api/memberships", requireSameOrigin, requireUser, asyncRoute(async (req, res) => {
   const { organization_id, user_id, role, branch_id } = req.body ?? {};
   if (!organization_id || !user_id || !role) {
     return res.status(400).json({ error: "Organization, existing user ID, and role are required." });
@@ -299,7 +230,7 @@ app.post("/api/memberships", requireSameOrigin, requireUser, requireMfa, asyncRo
   res.status(204).end();
 }));
 
-app.get("/api/accounts", requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.get("/api/accounts", requireUser, asyncRoute(async (req, res) => {
   requireFields(req.query, ["organization_id"]);
   const { data, error } = await res.locals.supabase
     .from("accounts")
@@ -311,7 +242,7 @@ app.get("/api/accounts", requireUser, requireMfa, asyncRoute(async (req, res) =>
   res.json({ accounts: data });
 }));
 
-app.post("/api/accounts", requireSameOrigin, requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.post("/api/accounts", requireSameOrigin, requireUser, asyncRoute(async (req, res) => {
   requireFields(req.body, ["organization_id", "code", "name", "account_type"]);
   const { data, error } = await res.locals.supabase
     .from("accounts")
@@ -327,7 +258,7 @@ app.post("/api/accounts", requireSameOrigin, requireUser, requireMfa, asyncRoute
   res.status(201).json({ account: data });
 }));
 
-app.get("/api/journals", requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.get("/api/journals", requireUser, asyncRoute(async (req, res) => {
   requireFields(req.query, ["organization_id", "branch_id"]);
   const { data, error } = await res.locals.supabase
     .from("journal_entries")
@@ -340,7 +271,7 @@ app.get("/api/journals", requireUser, requireMfa, asyncRoute(async (req, res) =>
   res.json({ journals: data });
 }));
 
-app.post("/api/journals", requireSameOrigin, requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.post("/api/journals", requireSameOrigin, requireUser, asyncRoute(async (req, res) => {
   const { organization_id, branch_id, reference, entry_date, description, lines } = req.body ?? {};
   if (!organization_id || !branch_id || !entry_date || !description || !Array.isArray(lines)) {
     return res.status(400).json({ error: "Organization, branch, date, description, and journal lines are required." });
@@ -357,7 +288,7 @@ app.post("/api/journals", requireSameOrigin, requireUser, requireMfa, asyncRoute
   res.status(201).json({ journal_id: data });
 }));
 
-app.post("/api/journals/:id/post", requireSameOrigin, requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.post("/api/journals/:id/post", requireSameOrigin, requireUser, asyncRoute(async (req, res) => {
   const { data, error } = await res.locals.supabase.rpc("post_journal_entry", {
     p_entry_id: req.params.id
   });
@@ -365,7 +296,7 @@ app.post("/api/journals/:id/post", requireSameOrigin, requireUser, requireMfa, a
   res.json({ journal_id: data, status: "posted" });
 }));
 
-app.get("/api/audit", requireUser, requireMfa, asyncRoute(async (req, res) => {
+app.get("/api/audit", requireUser, asyncRoute(async (req, res) => {
   requireFields(req.query, ["organization_id"]);
   const { data, error } = await res.locals.supabase
     .from("audit_events")

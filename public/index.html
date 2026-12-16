@@ -63,32 +63,6 @@
       </aside>
     </main>
 
-    <main id="mfa-screen" class="mfa-screen" hidden>
-      <section class="mfa-card">
-        <a class="brand brand-dark" href="./index.html" aria-label="ERPMICROFINANCE home">
-          <span class="brand-mark">E</span>
-          <span>ERPMICROFINANCE</span>
-        </a>
-        <p class="eyebrow">ACCOUNT SECURITY</p>
-        <h1 id="mfa-title">Verify your sign-in</h1>
-        <p id="mfa-description" class="muted">Enter a current code from your authenticator app to continue.</p>
-        <div id="mfa-enrollment-details" class="mfa-enrollment-details" hidden>
-          <p>Scan this QR code with an authenticator app, or enter the setup key manually.</p>
-          <img id="mfa-qr-code" class="mfa-qr-code" alt="Authenticator setup QR code">
-          <label for="mfa-secret">Setup key</label>
-          <code id="mfa-secret" class="mfa-secret"></code>
-          <p class="mfa-warning">Keep this key private. Anyone with it can generate sign-in codes.</p>
-        </div>
-        <form id="mfa-form" class="mfa-form">
-          <label for="mfa-code">Authenticator code</label>
-          <input id="mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="6-digit code">
-          <button id="mfa-verify-button" class="button button-primary button-wide" type="submit">Verify and continue</button>
-        </form>
-        <p id="mfa-message" class="form-message" role="status"></p>
-        <button id="mfa-signout-button" class="mfa-signout-button" type="button">Sign out</button>
-      </section>
-    </main>
-
     <div id="app-screen" class="app-shell" hidden>
       <aside class="sidebar">
         <a class="brand" href="./index.html" aria-label="ERPMICROFINANCE home">

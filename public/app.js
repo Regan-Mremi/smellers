@@ -1,6 +1,5 @@
 const state = {
   authMode: "login",
-  mfaFactorId: null,
   user: null,
   memberships: [],
   teamMembers: [],
@@ -17,7 +16,6 @@ const state = {
 const $ = (selector) => document.querySelector(selector);
 const authScreen = $("#auth-screen");
 const appScreen = $("#app-screen");
-const mfaScreen = $("#mfa-screen");
 const authMessage = $("#auth-message");
 const globalMessage = $("#global-message");
 
@@ -107,40 +105,6 @@ async function loadWorkspace() {
   }).format(new Date());
   renderOrganizations();
   await refreshWorkspace();
-}
-
-async function continueAfterAuthentication() {
-  const status = await api("/api/auth/mfa/status");
-  if (status.current_level === "aal2") {
-    mfaScreen.hidden = true;
-    await loadWorkspace();
-    return;
-  }
-
-  authScreen.hidden = true;
-  appScreen.hidden = true;
-  mfaScreen.hidden = false;
-  $("#mfa-code").value = "";
-
-  if (status.verified_factor) {
-    state.mfaFactorId = status.verified_factor.id;
-    $("#mfa-title").textContent = "Verify your sign-in";
-    $("#mfa-description").textContent = "Enter a current code from your authenticator app to continue.";
-    $("#mfa-enrollment-details").hidden = true;
-    $("#mfa-verify-button").textContent = "Verify and continue";
-    $("#mfa-code").focus();
-    return;
-  }
-
-  const enrollment = await api("/api/auth/mfa/enroll", { method: "POST" });
-  state.mfaFactorId = enrollment.factor_id;
-  $("#mfa-title").textContent = "Set up multi-factor security";
-  $("#mfa-description").textContent = "Add this account to an authenticator app, then enter the code it generates.";
-  $("#mfa-enrollment-details").hidden = false;
-  $("#mfa-qr-code").src = enrollment.qr_code;
-  $("#mfa-secret").textContent = enrollment.secret;
-  $("#mfa-verify-button").textContent = "Verify and secure account";
-  $("#mfa-code").focus();
 }
 
 function renderOrganizations() {
@@ -360,13 +324,13 @@ $("#auth-form").addEventListener("submit", async (event) => {
     });
     if (state.authMode === "signup") {
       if (result.authenticated) {
-        await continueAfterAuthentication();
+        await loadWorkspace();
       } else {
         setAuthMode("login");
         showMessage(authMessage, result.message);
       }
     } else {
-      await continueAfterAuthentication();
+      await loadWorkspace();
     }
   } catch (error) {
     showMessage(authMessage, error.message, true);
@@ -376,32 +340,6 @@ $("#auth-form").addEventListener("submit", async (event) => {
 });
 
 document.querySelectorAll(".auth-tab").forEach((tab) => tab.addEventListener("click", () => setAuthMode(tab.dataset.authMode)));
-$("#mfa-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const submit = $("#mfa-verify-button");
-  submit.disabled = true;
-  showMessage($("#mfa-message"), "Verifying code…");
-  try {
-    await api("/api/auth/mfa/verify", {
-      method: "POST",
-      body: JSON.stringify({ factor_id: state.mfaFactorId, code: $("#mfa-code").value.trim() })
-    });
-    await continueAfterAuthentication();
-  } catch (error) {
-    showMessage($("#mfa-message"), error.message, true);
-    $("#mfa-code").select();
-  } finally {
-    submit.disabled = false;
-  }
-});
-$("#mfa-signout-button").addEventListener("click", async () => {
-  try {
-    await api("/api/auth/logout", { method: "POST" });
-    window.location.reload();
-  } catch (error) {
-    showMessage($("#mfa-message"), error.message, true);
-  }
-});
 $("#password-visibility").addEventListener("click", (event) => {
   const password = $("#auth-password");
   const showPassword = password.type === "password";
@@ -534,7 +472,7 @@ $("#signout-button").addEventListener("click", async () => {
 
 async function initialize() {
   try {
-    await continueAfterAuthentication();
+    await loadWorkspace();
   } catch (error) {
     if (!error.message.includes("Sign in")) {
       showMessage(authMessage, error.message, true);
